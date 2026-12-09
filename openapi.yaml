@@ -1,0 +1,731 @@
+openapi: 3.1.0
+
+info:
+  title: Meeting Room Booking API
+  version: 1.0.0
+  description: |
+    Контракт ядра сервиса бронирования переговорок.
+
+    Этот файл — задание. Ваш сервис должен реализовать описанные здесь операции
+    так, чтобы приёмочные тесты проходили. Менять контракт ядра нельзя.
+    Собственное расширение добавляется отдельным разделом paths и своими схемами
+    в components — в том же стиле.
+
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Локальный запуск
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: auth
+    description: Получение токена
+  - name: resources
+    description: Переговорки
+  - name: bookings
+    description: Брони
+  - name: system
+    description: Служебные операции
+
+paths:
+
+  /auth/token:
+    post:
+      tags: [auth]
+      operationId: issueToken
+      summary: Получить токен доступа
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+      responses:
+        "200":
+          description: Токен выдан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /resources:
+    get:
+      tags: [resources]
+      operationId: listResources
+      summary: Список переговорок
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - name: is_active
+          in: query
+          required: false
+          schema:
+            type: [boolean, "null"]
+            default: null
+          description: Фильтр по признаку активности. Без параметра возвращаются все.
+      responses:
+        "200":
+          description: Страница списка переговорок
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResourceList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+    post:
+      tags: [resources]
+      operationId: createResource
+      summary: Создать переговорку
+      description: Доступно только пользователю с ролью admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateResourceRequest"
+      responses:
+        "201":
+          description: Переговорка создана
+          headers:
+            Location:
+              description: URL созданной переговорки
+              schema:
+                type: string
+                format: uri-reference
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Resource"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /resources/{resource_id}:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    get:
+      tags: [resources]
+      operationId: getResource
+      summary: Получить переговорку
+      responses:
+        "200":
+          description: Переговорка найдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Resource"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /resources/{resource_id}/availability:
+    parameters:
+      - $ref: "#/components/parameters/ResourceId"
+    get:
+      tags: [resources]
+      operationId: getResourceAvailability
+      summary: Свободные интервалы переговорки на дату
+      description: |
+        Возвращает интервалы, не занятые активными бронями, в пределах суток
+        указанной даты.
+      parameters:
+        - name: date
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+          example: "2026-09-01"
+      responses:
+        "200":
+          description: Список свободных интервалов
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvailabilityResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /bookings:
+    get:
+      tags: [bookings]
+      operationId: listBookings
+      summary: Список броней
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+        - name: resource_id
+          in: query
+          required: false
+          schema:
+            type: [integer, "null"]
+            format: int64
+            default: null
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: [string, "null"]
+            enum: [pending, confirmed, cancelled, null]
+            default: null
+        - name: from
+          in: query
+          required: false
+          description: Нижняя граница по времени начала брони, включительно.
+          schema:
+            type: [string, "null"]
+            format: date-time
+            default: null
+        - name: to
+          in: query
+          required: false
+          description: Верхняя граница по времени начала брони, исключительно.
+          schema:
+            type: [string, "null"]
+            format: date-time
+            default: null
+        - name: sort
+          in: query
+          required: false
+          description: |
+            Поле сортировки. Минус — по убыванию.
+            Допустимые поля: starts_at, created_at.
+          schema:
+            type: string
+            default: starts_at
+          example: "-starts_at"
+      responses:
+        "200":
+          description: Страница списка броней
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BookingList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+    post:
+      tags: [bookings]
+      operationId: createBooking
+      summary: Создать бронь
+      description: |
+        Создаёт бронь в статусе pending.
+
+        Заголовок Idempotency-Key обязателен. Повтор запроса с тем же ключом
+        и тем же телом возвращает исходный результат и не создаёт вторую бронь.
+        Повтор с тем же ключом и другим телом — 409 IDEMPOTENCY_MISMATCH.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateBookingRequest"
+      responses:
+        "201":
+          description: Бронь создана
+          headers:
+            Location:
+              description: URL созданной брони
+              schema:
+                type: string
+                format: uri-reference
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+
+  /bookings/{booking_id}:
+    parameters:
+      - $ref: "#/components/parameters/BookingId"
+    get:
+      tags: [bookings]
+      operationId: getBooking
+      summary: Получить бронь
+      responses:
+        "200":
+          description: Бронь найдена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /bookings/{booking_id}/confirm:
+    parameters:
+      - $ref: "#/components/parameters/BookingId"
+    post:
+      tags: [bookings]
+      operationId: confirmBooking
+      summary: Подтвердить бронь
+      responses:
+        "200":
+          description: Бронь подтверждена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /bookings/{booking_id}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/BookingId"
+    post:
+      tags: [bookings]
+      operationId: cancelBooking
+      summary: Отменить бронь
+      responses:
+        "200":
+          description: Бронь отменена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Booking"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /health:
+    get:
+      tags: [system]
+      operationId: healthCheck
+      summary: Проверка живости сервиса
+      security: []
+      responses:
+        "200":
+          description: Сервис отвечает
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+components:
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Токен, полученный в POST /auth/token
+
+  parameters:
+
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Размер страницы. Значения больше максимума приводятся к максимуму.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Сколько записей пропустить.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+
+    ResourceId:
+      name: resource_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+
+    BookingId:
+      name: booking_id
+      in: path
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Уникальный ключ одной логической попытки создания брони.
+        Клиент генерирует его сам и переиспользует при повторе после сетевого сбоя.
+      schema:
+        type: string
+        format: uuid
+      example: "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+
+  schemas:
+
+    TokenRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    TokenResponse:
+      type: object
+      required: [access_token, token_type]
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          const: bearer
+
+    CreateResourceRequest:
+      type: object
+      required: [name, capacity]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 500
+        is_active:
+          type: boolean
+          default: true
+
+    Resource:
+      type: object
+      required: [id, name, capacity, is_active, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        capacity:
+          type: integer
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+
+    ResourceList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Resource"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    CreateBookingRequest:
+      type: object
+      required: [resource_id, starts_at, ends_at]
+      properties:
+        resource_id:
+          type: integer
+          format: int64
+          minimum: 1
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        comment:
+          type: [string, "null"]
+          maxLength: 500
+          default: null
+      examples:
+        - resource_id: 1
+          starts_at: "2026-09-01T10:00:00+03:00"
+          ends_at: "2026-09-01T11:00:00+03:00"
+          comment: "Ретро спринта"
+
+    Booking:
+      type: object
+      required:
+        [id, resource_id, user_id, starts_at, ends_at, status, comment, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+        resource_id:
+          type: integer
+          format: int64
+        user_id:
+          type: integer
+          format: int64
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [pending, confirmed, cancelled]
+        comment:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        calendar_data_stale:
+          type: boolean
+          default: false
+          description: |
+            true, если на момент создания брони производственный календарь был
+            недоступен и рабочий день определялся приблизительно.
+
+    BookingList:
+      type: object
+      required: [data, pagination]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Booking"
+        pagination:
+          $ref: "#/components/schemas/Pagination"
+
+    AvailabilityResponse:
+      type: object
+      required: [resource_id, date, slots]
+      properties:
+        resource_id:
+          type: integer
+          format: int64
+        date:
+          type: string
+          format: date
+        slots:
+          type: array
+          items:
+            $ref: "#/components/schemas/AvailabilitySlot"
+
+    AvailabilitySlot:
+      type: object
+      required: [starts_at, ends_at]
+      properties:
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+
+    Pagination:
+      type: object
+      required: [total, limit, offset, has_more]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          description: Общее число записей, подходящих под фильтр.
+        limit:
+          type: integer
+        offset:
+          type: integer
+        has_more:
+          type: boolean
+
+    HealthResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+
+    ErrorDetail:
+      type: object
+      required: [field, issue, message]
+      properties:
+        field:
+          type: string
+          description: |
+            Путь к проблемному месту в теле запроса. Вложенность через точку,
+            элементы массива в квадратных скобках. Для ошибки уровня ресурса —
+            имя корневого поля или пустая строка.
+        issue:
+          type: string
+          description: |
+            Машинный код правила. Стабилен, не зависит от языка сообщения.
+          examples: [required, minimum, maximum, format, enum, business_rule]
+        message:
+          type: string
+          description: Человекочитаемое пояснение под конкретное поле.
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details, request_id]
+          properties:
+            code:
+              type: string
+              description: Стабильный машинный код для ветвления в клиенте.
+              examples:
+                - VALIDATION_ERROR
+                - NOT_FOUND
+                - FORBIDDEN
+                - SLOT_TAKEN
+                - BOOKING_LIMIT_REACHED
+                - RESOURCE_INACTIVE
+                - NON_WORKING_DAY
+                - IDEMPOTENCY_MISMATCH
+                - INVALID_STATE
+                - INVALID_REQUEST
+                - INTERNAL_ERROR
+            message:
+              type: string
+            details:
+              type: array
+              items:
+                $ref: "#/components/schemas/ErrorDetail"
+            request_id:
+              type: string
+
+  responses:
+
+    BadRequest:
+      description: Запрос не разобрать или параметр недопустим
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: INVALID_REQUEST
+              message: "Недопустимое значение параметра sort"
+              details: []
+              request_id: "req_8f3a2b1c"
+
+    Unauthorized:
+      description: Токен отсутствует или недействителен
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+    Forbidden:
+      description: Аутентификация пройдена, прав на операцию нет
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: FORBIDDEN
+              message: "Операция доступна только владельцу брони"
+              details: []
+              request_id: "req_c4e812ff"
+
+    NotFound:
+      description: Ресурс по идентификатору не найден
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: NOT_FOUND
+              message: "Бронь не найдена"
+              details: []
+              request_id: "req_a91bc044"
+
+    Conflict:
+      description: |
+        Запрос понятен, но текущее состояние системы не позволяет его выполнить.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: SLOT_TAKEN
+              message: "Это время уже занято"
+              details: []
+              request_id: "req_7d2e91aa"
+
+    ValidationFailed:
+      description: |
+        Тело запроса синтаксически корректно, но значения не проходят правила.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          example:
+            error:
+              code: VALIDATION_ERROR
+              message: "Некорректные данные запроса"
+              details:
+                - field: ends_at
+                  issue: business_rule
+                  message: "Длительность брони не может превышать 8 часов"
+                - field: starts_at
+                  issue: business_rule
+                  message: "Начало брони должно быть кратно 15 минутам"
+              request_id: "req_8f3a2b1c"
